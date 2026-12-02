@@ -1,0 +1,12 @@
+HAK KI AAWAZ 24 NEWS — CLIENT DEMO VIDEO CHAPTERS
+=======================================================
+
+00:00 — Introduction — Hak Ki Aawaz 24 News
+00:07 — 01. Public Homepage — Public Portal — Complete Homepage Walkthrough
+01:08 — 02. Public Click-Through Tour — Reader Tour — Articles, Categories, Search, Bilingual & Dark Mode
+03:11 — 03. Video News & Live TV — Video News Catalog, Shorts & Live TV Notice
+03:53 — 04. Custom Newsroom CMS Login — Secure CMS Login & Dashboard Entry
+04:04 — 05. Editorial Dashboard & Studio — Dashboard, All News Desk & Article Studio
+05:00 — 06. Layout Builder & Media Assets — Breaking Ticker, Visual Homepage Builder, Taxonomy & Media Library
+06:05 — 07. Ads & CMS Operations Suite — Advertisements, Videos, RBAC, SEO & Operations
+07:04 — Closing Summary — Hak Ki Aawaz 24 News

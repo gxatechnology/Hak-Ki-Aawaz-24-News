@@ -1,0 +1,69 @@
+node_modules/
+.next/
+.env
+.env.local
+.env.*.local
+.local-pgdata/
+.storage/
+playwright-report/
+test-results/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Dependencies and build
+node_modules/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local database and storage
+.storage/
+.pgdata/
+postgres-data/
+.pg-local/
+*.sql
+*.dump
+*.backup
+/backups/
+
+# Extracted client data
+/media/
+/data/
+/phase1_partial_dataset/
+/siteone_reports/
+/master_dataset*.json
+/news_articles.*
+/business_information.json
+/categories.json
+/social_media_links.json
+/advertisements.json
+/legal_pages.json
+/media_manifest.csv
+/old_url_registry.csv
+/all_urls.csv
+
+# Presentation and audit artifacts
+/client-presentation/
+/review/
+*.zip
+*.mp4
+*.webm
+*.log
+
+# Testing
+test-results/
+playwright-report/
+.cache/
+
+
+!/prisma/migrations/**/*.sql

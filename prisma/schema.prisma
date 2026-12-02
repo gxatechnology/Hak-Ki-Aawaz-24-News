@@ -1,0 +1,756 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// 1. AUTHENTICATION & RBAC
+// ==========================================
+
+enum RoleCode {
+  SUPER_ADMIN
+  ADMIN
+  EDITOR
+  REPORTER
+  AD_MANAGER
+  MEDIA_MANAGER
+}
+
+model Role {
+  id          String           @id @default(cuid())
+  code        RoleCode         @unique
+  name        String
+  description String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  users       User[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  id          String           @id @default(cuid())
+  code        String           @unique // e.g. "articles:publish", "homepage:publish", "ads:manage"
+  module      String
+  description String?
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model User {
+  id             String    @id @default(cuid())
+  email          String    @unique
+  name           String
+  passwordHash   String
+  isActive       Boolean   @default(true)
+  roleId         String
+  role           Role      @relation(fields: [roleId], references: [id])
+  lastLoginAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  sessions       Session[]
+  authorProfile  Author?
+  reporterProfile Reporter?
+  mediaAssets    MediaAsset[]
+  auditLogs      AuditLog[]
+  revisions      ArticleRevision[]
+  importJobs     ImportJob[]
+
+  @@index([roleId])
+  @@index([isActive])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ipAddress String?
+  userAgent String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model LoginAttempt {
+  id          String   @id @default(cuid())
+  identifier  String   // email or IP
+  success     Boolean
+  ipAddress   String?
+  attemptedAt DateTime @default(now())
+
+  @@index([identifier, attemptedAt])
+}
+
+// ==========================================
+// 2. EDITORIAL CONTRIBUTORS & TAXONOMY
+// ==========================================
+
+model Author {
+  id          String    @id @default(cuid())
+  slug        String    @unique
+  name        String
+  hindiName   String?
+  bio         String?
+  designation String?
+  avatarUrl   String?
+  email       String?
+  userId      String?   @unique
+  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  articles    Article[]
+}
+
+model Reporter {
+  id          String    @id @default(cuid())
+  slug        String    @unique
+  name        String
+  hindiName   String?
+  beat        String?
+  phone       String?
+  email       String?
+  regionId    String?
+  region      Region?   @relation(fields: [regionId], references: [id], onDelete: SetNull)
+  userId      String?   @unique
+  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  articles    Article[]
+
+  @@index([regionId])
+}
+
+model Category {
+  id                 String     @id @default(cuid())
+  slug               String     @unique
+  name               String
+  hindiName          String?
+  description        String?
+  seoTitle           String?
+  seoDescription     String?
+  parentId           String?
+  parent             Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children           Category[] @relation("CategoryHierarchy")
+  showInHeader       Boolean    @default(false)
+  showInFooter       Boolean    @default(false)
+  sortOrder          Int        @default(0)
+  isActive           Boolean    @default(true)
+  legacyUrl          String?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  primaryArticles    Article[]  @relation("PrimaryCategory")
+  articleLinks       ArticleCategory[]
+
+  @@index([parentId])
+  @@index([sortOrder])
+}
+
+enum RegionType {
+  COUNTRY
+  STATE
+  CITY
+  REGION
+}
+
+model Region {
+  id          String     @id @default(cuid())
+  slug        String     @unique
+  name        String
+  hindiName   String?
+  type        RegionType @default(STATE)
+  parentId    String?
+  parent      Region?    @relation("RegionHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children    Region[]   @relation("RegionHierarchy")
+  showInNav   Boolean    @default(true)
+  sortOrder   Int        @default(0)
+  isActive    Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  articles    Article[]
+  reporters   Reporter[]
+
+  @@index([type])
+  @@index([parentId])
+}
+
+model Tag {
+  id        String       @id @default(cuid())
+  slug      String       @unique
+  name      String
+  hindiName String?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  articles  ArticleTag[]
+}
+
+// ==========================================
+// 3. MEDIA ASSETS
+// ==========================================
+
+enum MediaRole {
+  ARTICLE_FEATURED
+  ARTICLE_INLINE
+  ADVERTISEMENT
+  BRAND
+  CERTIFICATION
+  VIDEO_THUMBNAIL
+  GENERAL
+}
+
+model MediaAsset {
+  id            String     @id @default(cuid())
+  storageKey    String     @unique
+  publicUrl     String
+  originalUrl   String?
+  fileName      String
+  mimeType      String
+  bytes         Int
+  sha256        String?
+  width         Int?
+  height        Int?
+  altText       String?
+  caption       String?
+  credit        String?
+  role          MediaRole  @default(GENERAL)
+  uploadedById  String?
+  uploadedBy    User?      @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  featuredIn    Article[]  @relation("FeaturedImage")
+  galleryIn     ArticleGalleryImage[]
+  adPlacements  AdPlacement[]
+
+  @@index([sha256])
+  @@index([role])
+}
+
+// ==========================================
+// 4. NEWS ARTICLES, TRANSLATIONS & REVISIONS
+// ==========================================
+
+enum ArticleStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  SCHEDULED
+  PUBLISHED
+  ARCHIVED
+}
+
+enum LanguageCode {
+  HI
+  EN
+}
+
+model Article {
+  id               String        @id @default(cuid())
+  slug             String        @unique
+  legacyUrl        String?
+  status           ArticleStatus @default(DRAFT)
+  primaryLanguage  LanguageCode  @default(HI)
+  headline         String
+  subheadline      String?
+  summary          String?
+  bodyHtml         String
+  bodyText         String
+  featuredImageId  String?
+  featuredImage    MediaAsset?   @relation("FeaturedImage", fields: [featuredImageId], references: [id], onDelete: SetNull)
+  imageCaption     String?
+  imageCredit      String?
+  videoEmbedUrl    String?
+  categoryId       String
+  category         Category      @relation("PrimaryCategory", fields: [categoryId], references: [id])
+  regionId         String?
+  region           Region?       @relation(fields: [regionId], references: [id], onDelete: SetNull)
+  authorId         String
+  author           Author        @relation(fields: [authorId], references: [id])
+  reporterId       String?
+  reporter         Reporter?     @relation(fields: [reporterId], references: [id], onDelete: SetNull)
+  isBreaking       Boolean       @default(false)
+  isFeatured       Boolean       @default(false)
+  isEditorsPick    Boolean       @default(false)
+  viewsCount       Int           @default(0)
+  seoTitle         String?
+  seoDescription   String?
+  seoKeywords      String?
+  canonicalUrl     String?
+  ogTitle          String?
+  ogDescription    String?
+  ogImageUrl       String?
+  publishedAt      DateTime?
+  scheduledAt      DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  translations     ArticleTranslation[]
+  revisions        ArticleRevision[]
+  extraCategories  ArticleCategory[]
+  tags             ArticleTag[]
+  galleryImages    ArticleGalleryImage[]
+  relatedFrom      ArticleRelation[] @relation("RelatedSource")
+  relatedTo        ArticleRelation[] @relation("RelatedTarget")
+  breakingItems    BreakingNewsItem[]
+
+  @@index([status, publishedAt(sort: Desc)])
+  @@index([categoryId, status, publishedAt(sort: Desc)])
+  @@index([regionId, status])
+  @@index([authorId])
+  @@index([isBreaking, status])
+  @@index([isFeatured, status])
+  @@index([viewsCount(sort: Desc)])
+}
+
+model ArticleTranslation {
+  id             String       @id @default(cuid())
+  articleId      String
+  article        Article      @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  language       LanguageCode
+  headline       String
+  subheadline    String?
+  summary        String?
+  bodyHtml       String
+  bodyText       String
+  seoTitle       String?
+  seoDescription String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([articleId, language])
+}
+
+model ArticleRevision {
+  id           String        @id @default(cuid())
+  articleId    String
+  article      Article       @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  revisionNo   Int
+  status       ArticleStatus
+  headline     String
+  summary      String?
+  bodyHtml     String
+  snapshotJson Json?
+  editedById   String?
+  editedBy     User?         @relation(fields: [editedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime      @default(now())
+
+  @@unique([articleId, revisionNo])
+  @@index([articleId])
+}
+
+model ArticleCategory {
+  articleId  String
+  categoryId String
+  article    Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([articleId, categoryId])
+}
+
+model ArticleTag {
+  articleId String
+  tagId     String
+  article   Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  tag       Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([articleId, tagId])
+}
+
+model ArticleGalleryImage {
+  id           String     @id @default(cuid())
+  articleId    String
+  article      Article    @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  mediaAssetId String
+  mediaAsset   MediaAsset @relation(fields: [mediaAssetId], references: [id], onDelete: Cascade)
+  caption      String?
+  credit       String?
+  sortOrder    Int        @default(0)
+
+  @@index([articleId, sortOrder])
+}
+
+model ArticleRelation {
+  sourceArticleId String
+  targetArticleId String
+  sortOrder       Int     @default(0)
+  sourceArticle   Article @relation("RelatedSource", fields: [sourceArticleId], references: [id], onDelete: Cascade)
+  targetArticle   Article @relation("RelatedTarget", fields: [targetArticleId], references: [id], onDelete: Cascade)
+
+  @@id([sourceArticleId, targetArticleId])
+}
+
+// ==========================================
+// 5. BREAKING NEWS & HOMEPAGE BUILDER
+// ==========================================
+
+model BreakingNewsItem {
+  id          String    @id @default(cuid())
+  headline    String
+  articleId   String?
+  article     Article?  @relation(fields: [articleId], references: [id], onDelete: SetNull)
+  customUrl   String?
+  priority    Int       @default(0)
+  isActive    Boolean   @default(true)
+  startsAt    DateTime?
+  expiresAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([isActive, priority])
+  @@index([startsAt, expiresAt])
+}
+
+enum LayoutVersionStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+model HomepageLayoutVersion {
+  id          String              @id @default(cuid())
+  versionNo   Int
+  label       String
+  status      LayoutVersionStatus @default(DRAFT)
+  configJson  Json                // Validated array of section blocks
+  publishedAt DateTime?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  sections    HomepageSection[]
+
+  @@index([status])
+}
+
+model HomepageSection {
+  id              String                @id @default(cuid())
+  layoutVersionId String
+  layoutVersion   HomepageLayoutVersion @relation(fields: [layoutVersionId], references: [id], onDelete: Cascade)
+  sectionKey      String                // e.g. "lead_story", "latest_sidebar", "regional_grid"
+  title           String
+  hindiTitle      String?
+  layoutVariant   String                @default("grid-3")
+  isEnabled       Boolean               @default(true)
+  sortOrder       Int                   @default(0)
+  storyCount      Int                   @default(6)
+  categorySlug    String?
+  regionSlug      String?
+  pinnedSlugs     Json?                 // string[]
+  selectedSlugs   Json?                 // string[]
+  adSlotKey       String?
+  configJson      Json?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@index([layoutVersionId, sortOrder])
+}
+
+// ==========================================
+// 6. ADVERTISEMENT INVENTORY
+// ==========================================
+
+enum AdSlotType {
+  HEADER_TOP
+  HOMEPAGE_MAIN_TOP
+  HOMEPAGE_IN_FEED
+  HOMEPAGE_MID
+  SIDEBAR_UPPER
+  SIDEBAR_LOWER
+  ARTICLE_INLINE
+  CATEGORY_TOP
+  FOOTER_TOP
+}
+
+enum DestinationStatus {
+  VALID
+  PLACEHOLDER_FLAGGED
+  UNSAFE_REJECTED
+}
+
+model Advertiser {
+  id           String       @id @default(cuid())
+  name         String
+  contactName  String?
+  contactEmail String?
+  contactPhone String?
+  websiteUrl   String?
+  notes        String?
+  isActive     Boolean      @default(true)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  campaigns    AdCampaign[]
+}
+
+model AdCampaign {
+  id           String        @id @default(cuid())
+  advertiserId String
+  advertiser   Advertiser    @relation(fields: [advertiserId], references: [id], onDelete: Cascade)
+  name         String
+  startsAt     DateTime?
+  endsAt       DateTime?
+  isActive     Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  placements   AdPlacement[]
+
+  @@index([advertiserId])
+  @@index([isActive, startsAt, endsAt])
+}
+
+model AdPlacement {
+  id                String            @id @default(cuid())
+  campaignId        String
+  campaign          AdCampaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  slot              AdSlotType
+  title             String
+  creativeMediaId   String?
+  creativeMedia     MediaAsset?       @relation(fields: [creativeMediaId], references: [id], onDelete: SetNull)
+  creativeUrl       String?
+  altText           String?
+  destinationUrl    String?
+  destinationStatus DestinationStatus @default(PLACEHOLDER_FLAGGED)
+  desktopSize       String            @default("728x90")
+  mobileSize        String            @default("320x100")
+  priority          Int               @default(0)
+  isNonClickable    Boolean           @default(false)
+  isActive          Boolean           @default(false)
+  startsAt          DateTime?
+  endsAt            DateTime?
+  impressionsCount  Int               @default(0)
+  clicksCount       Int               @default(0)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  @@index([slot, isActive])
+  @@index([campaignId])
+}
+
+// ==========================================
+// 7. VIDEO NEWS, LIVE TV & SOCIAL PROFILES
+// ==========================================
+
+enum VideoFormatType {
+  VIDEO_REPORT
+  SHORT
+}
+
+model Video {
+  id                     String          @id @default(cuid())
+  youtubeVideoId         String          @unique
+  title                  String
+  description            String?
+  watchUrl               String
+  embedUrl               String
+  thumbnailUrl           String
+  duration               String?
+  playlistId             String?
+  formatType             VideoFormatType @default(VIDEO_REPORT)
+  isOfficialChannelVideo Boolean         @default(true)
+  isFeatured             Boolean         @default(false)
+  isActive               Boolean         @default(true)
+  publishedAt            DateTime?
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+
+  @@index([isActive, publishedAt(sort: Desc)])
+}
+
+model LiveStream {
+  id             String   @id @default(cuid())
+  title          String
+  channelName    String
+  youtubeVideoId String?
+  embedUrl       String
+  watchUrl       String?
+  isThirdParty   Boolean  @default(true)
+  isActive       Boolean  @default(true)
+  priority       Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([isActive, priority])
+}
+
+model SocialProfile {
+  id           String   @id @default(cuid())
+  platform     String   @unique // youtube, facebook, instagram, x, whatsapp
+  label        String
+  handle       String?
+  channelId    String?
+  url          String
+  canonicalUrl String?
+  statsText    String?
+  isOfficial   Boolean  @default(true)
+  isVerified   Boolean  @default(true)
+  isActive     Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  updatedAt    DateTime @updatedAt
+}
+
+// ==========================================
+// 8. STATIC/LEGAL PAGES, SUBMISSIONS & SETTINGS
+// ==========================================
+
+enum StaticPageType {
+  LEGAL
+  INFO
+  CERTIFICATION
+}
+
+model StaticPage {
+  id             String         @id @default(cuid())
+  slug           String         @unique // about, contact, privacy, terms, ads-policy, advertise, membership, career, certification
+  title          String
+  hindiTitle     String?
+  pageType       StaticPageType @default(INFO)
+  bodyHtml       String
+  bodyText       String
+  seoTitle       String?
+  seoDescription String?
+  metadataJson   Json?
+  lastUpdatedAt  DateTime       @default(now())
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+}
+
+model MembershipApplication {
+  id           String   @id @default(cuid())
+  fullName     String
+  guardianName String?
+  mobile       String
+  email        String
+  city         String
+  state        String
+  pincode      String
+  occupation   String?
+  address      String
+  contribution String?
+  aadhaarRef   String   // Stored masked/redacted reference; never expose raw in public API
+  panRef       String   // Stored masked/redacted reference
+  feeInr       Int      @default(1000)
+  status       String   @default("PENDING") // PENDING, UNDER_REVIEW, APPROVED, REJECTED
+  reviewNotes  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([status, createdAt(sort: Desc)])
+}
+
+model CareerApplication {
+  id           String   @id @default(cuid())
+  fullName     String
+  mobile       String
+  email        String
+  city         String
+  position     String
+  experience   String?
+  resumeUrl    String?
+  portfolioUrl String?
+  about        String?
+  status       String   @default("RECEIVED") // RECEIVED, SHORTLISTED, REJECTED, HIRED
+  reviewNotes  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([status, createdAt(sort: Desc)])
+}
+
+model ContactSubmission {
+  id         String   @id @default(cuid())
+  name       String
+  topic      String
+  mobile     String?
+  email      String?
+  message    String
+  status     String   @default("NEW") // NEW, IN_PROGRESS, RESOLVED
+  adminNotes String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([status, createdAt(sort: Desc)])
+}
+
+model NewsletterSubscription {
+  id               String   @id @default(cuid())
+  email            String   @unique
+  status           String   @default("ACTIVE") // ACTIVE, UNSUBSCRIBED
+  unsubscribeToken String   @unique
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model WebsiteSetting {
+  key         String   @id
+  valueJson   Json
+  description String?
+  updatedAt   DateTime @updatedAt
+}
+
+model SeoRedirect {
+  id         String   @id @default(cuid())
+  fromPath   String   @unique
+  toPath     String
+  statusCode Int      @default(301)
+  isActive   Boolean  @default(true)
+  hitCount   Int      @default(0)
+  notes      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([isActive])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorUserId String?
+  actorUser   User?    @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  action      String   // e.g. "article.publish", "homepage.publish", "user.role_change"
+  entityType  String
+  entityId    String?
+  ipAddress   String?
+  detailsJson Json?    // Redacted structured payload
+  createdAt   DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt(sort: Desc)])
+}
+
+model ImportJob {
+  id            String    @id @default(cuid())
+  jobType       String    // "phase1_sample" | "phase1_full" | "backup_restore"
+  mode          String    // "DRY_RUN" | "EXECUTE"
+  status        String    // "RUNNING" | "COMPLETED" | "FAILED" | "ROLLED_BACK"
+  totalRecords  Int       @default(0)
+  insertedCount Int       @default(0)
+  updatedCount  Int       @default(0)
+  skippedCount  Int       @default(0)
+  errorCount    Int       @default(0)
+  reportJson    Json?
+  createdById   String?
+  createdBy     User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  startedAt     DateTime  @default(now())
+  finishedAt    DateTime?
+
+  @@index([startedAt(sort: Desc)])
+}
